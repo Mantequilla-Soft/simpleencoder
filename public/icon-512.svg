@@ -1,9 +1,0 @@
-<svg width="512" height="512" xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <rect width="512" height="512" fill="#2563eb" rx="50"/>
-  <rect x="80" y="128" width="352" height="256" fill="white" rx="20"/>
-  <polygon points="200,192 200,320 320,256" fill="#2563eb"/>
-  <circle cx="432" cy="128" r="20" fill="#10b981"/>
-  <path d="M400 108 L400 118 L410 118 L420 108 L430 118 L440 108 L450 118 L460 108" stroke="#10b981" stroke-width="6" fill="none"/>
-  <text x="256" y="400" text-anchor="middle" fill="white" font-size="32" font-family="Arial, sans-serif" font-weight="600">VIDEO</text>
-  <text x="256" y="440" text-anchor="middle" fill="white" font-size="24" font-family="Arial, sans-serif">COMPRESSOR</text>
-</svg>

@@ -1,0 +1,35 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex" />
+    <title>Simple Encode · popup demo</title>
+    <style>
+      body { font: 15px/1.5 Inter, system-ui, sans-serif; background: #161107; color: #f5f2e7; max-width: 640px; margin: 40px auto; padding: 0 16px; }
+      h1 { font-size: 22px; } code { color: #e8d89b; }
+      button { font: inherit; font-weight: 600; padding: 10px 18px; border-radius: 10px; border: none; background: #e8d89b; color: #161107; cursor: pointer; margin: 4px 6px 4px 0; }
+      button.ghost { background: #2e281b; color: #f5f2e7; border: 1px solid #2d281e; }
+      #log { white-space: pre-wrap; background: #1f1a10; border: 1px solid #2d281e; border-radius: 10px; padding: 12px; font: 12px ui-monospace, monospace; min-height: 60px; }
+      video { width: 100%; margin-top: 12px; border-radius: 10px; background: #000; }
+      .bar { height: 6px; background: #2e281b; border-radius: 9px; overflow: hidden; margin: 10px 0; }
+      .bar > div { height: 100%; width: 0; background: #e8d89b; transition: width .3s; }
+    </style>
+  </head>
+  <body>
+    <h1>Popup demo</h1>
+    <p>This page plays the part of 3speak.tv: it opens the encoder with <code>openEncoder()</code> from
+      <code>/sdk/simpleencode.js</code> and gets the encoded file back.</p>
+    <p>
+      <input id="pick" type="file" accept="video/*" />
+    </p>
+    <p>
+      <button id="withFile" disabled>Encode the picked file in the popup</button>
+      <button id="noFile" class="ghost">Open without a file</button>
+    </p>
+    <div class="bar"><div id="bar"></div></div>
+    <div id="log">Pick a video first, or open the popup without one.</div>
+    <video id="out" controls hidden></video>
+    <script type="module" src="/demo.js"></script>
+  </body>
+</html>
