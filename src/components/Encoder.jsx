@@ -3,10 +3,11 @@ import Logo from './Logo'
 import ProgressRing from './ProgressRing'
 import {
   ArrowIcon, BoltIcon, CheckIcon, ChipIcon, CloseIcon, DownloadIcon, FeatherIcon,
-  FilmIcon, LockIcon, RefreshIcon, ScaleIcon, SendIcon, UploadIcon,
+  FilmIcon, GaugeIcon, LockIcon, RefreshIcon, ScaleIcon, SendIcon, UploadIcon,
 } from './icons'
 import { APP_NAME, KNOWN_APPS } from '../brand'
-import { cancelEncode, encodeVideo, loadEngine } from '../lib/engine'
+import { cancelEncode, encodeVideo, engineReady, loadEngine } from '../lib/engine'
+import { cancelWebCodecs, detectHardware, encodeWithWebCodecs, warmWebCodecs } from '../lib/webcodecs'
 import { startBridge } from '../lib/bridge'
 import { probeVideo } from '../lib/probe'
 import { baseName, formatBytes, formatClock } from '../lib/format'
@@ -21,6 +22,11 @@ const RESOLUTIONS = [
   { id: '1080', label: '1080p', short: 1080 },
   { id: '720', label: '720p', short: 720 },
 ]
+const ENGINE_NAMES = { gpu: 'your graphics chip', browser: 'the browser’s encoder', ffmpeg: 'the standard engine' }
+const HW_KEY = 'simpleencode.hardware'
+const savedHardware = () => {
+  try { const v = localStorage.getItem(HW_KEY); return v === '1' ? true : v === '0' ? false : null } catch { return null }
+}
 const VIDEO_EXT = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|3gp|3g2|mts|m2ts|ts|mpg|mpeg|ogv|hevc)$/i
 
 export default function Encoder() {
@@ -34,6 +40,9 @@ export default function Encoder() {
   const [meta, setMeta] = useState(null)
   const [preset, setPreset] = useState('medium')
   const [resolution, setResolution] = useState('original')
+  // Hardware acceleration: on by default where the browser has an H.264 encoder.
+  const [hw, setHw] = useState({ status: 'checking', available: false, gpu: false })
+  const [hardware, setHardware] = useState(() => savedHardware() ?? true)
   const [phase, setPhase] = useState('pick')
   const [stats, setStats] = useState(null)
   const [result, setResult] = useState(null)
@@ -44,6 +53,7 @@ export default function Encoder() {
   const probeToken = useRef(0)
   const autoStart = useRef(false)
   const autoSent = useRef(false)
+  const cancelRequested = useRef(false)
 
   // ---- engine: start downloading at once, so it is ready by the time a file is picked
   const warmEngine = useCallback(() => {
@@ -57,6 +67,17 @@ export default function Encoder() {
       })
   }, [])
   useEffect(() => { warmEngine() }, [warmEngine])
+  useEffect(() => {
+    detectHardware()
+      .then((r) => setHw({ status: 'done', ...r }))
+      .catch(() => setHw({ status: 'done', available: false, gpu: false }))
+  }, [])
+  const useHardware = hardware && hw.available
+  useEffect(() => { if (useHardware) warmWebCodecs() }, [useHardware])
+  const chooseHardware = (on) => {
+    setHardware(on)
+    try { localStorage.setItem(HW_KEY, on ? '1' : '0') } catch { /* private mode */ }
+  }
 
   // ---- file selection
   const selectFile = useCallback((f) => {
@@ -83,6 +104,7 @@ export default function Encoder() {
         setMode('popup')
         if (options.preset) setPreset(options.preset)
         if (options.resolution) setResolution(options.resolution)
+        if (options.hardware != null) setHardware(options.hardware)
         if (incoming) {
           autoStart.current = options.autoStart
           selectFile(incoming)
@@ -100,54 +122,80 @@ export default function Encoder() {
   const start = useCallback(async () => {
     if (!file) return
     const startedAt = performance.now()
+    const maxShortSide = RESOLUTIONS.find((r) => r.id === resolution).short
     autoSent.current = false
+    cancelRequested.current = false
     setError('')
-    setStats({ startedAt, progress: null })
+    setStats({ startedAt, progress: null, via: useHardware ? 'webcodecs' : 'ffmpeg' })
     setPhase('encoding')
     let lastPing = 0
+    const onStats = (s) => {
+      setStats((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(s).filter(([, v]) => v != null)) }))
+      const now = performance.now()
+      if (now - lastPing > 500 && s.progress != null) {
+        lastPing = now
+        bridgeRef.current?.send('progress', { stage: 'encoding', progress: s.progress })
+      }
+    }
     try {
-      const blob = await encodeVideo(file, {
-        crf: PRESETS.find((p) => p.id === preset).crf,
-        maxShortSide: RESOLUTIONS.find((r) => r.id === resolution).short,
-        onStats: (s) => {
-          setStats((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(s).filter(([, v]) => v != null)) }))
-          const now = performance.now()
-          if (now - lastPing > 500 && s.progress != null) {
-            lastPing = now
-            bridgeRef.current?.send('progress', { stage: 'encoding', progress: s.progress })
-          }
-        },
-      })
+      let blob = null
+      let used = 'ffmpeg'
+      let fellBack = false
+      if (useHardware) {
+        try {
+          const r = await encodeWithWebCodecs(file, { preset, maxShortSide, gpu: hw.gpu, onStats })
+          blob = r.blob
+          used = r.accel
+        } catch (err) {
+          if (!err?.unsupported) throw err
+          if (cancelRequested.current) throw Object.assign(new Error('cancelled'), { cancelled: true })
+          // The hardware path could not do this one: the standard engine can.
+          fellBack = true
+          setStats({ startedAt: performance.now(), progress: null, via: 'ffmpeg', fellBack: true })
+        }
+      }
+      if (!blob) {
+        blob = await encodeVideo(file, { crf: PRESETS.find((p) => p.id === preset).crf, maxShortSide, onStats })
+      }
       const out = new File([blob], `${baseName(file.name)}.mp4`, { type: 'video/mp4' })
-      setResult({ file: out, url: URL.createObjectURL(out), size: out.size, elapsed: (performance.now() - startedAt) / 1000 })
+      setResult({
+        file: out, url: URL.createObjectURL(out), size: out.size,
+        elapsed: (performance.now() - startedAt) / 1000, engine: used, fellBack,
+      })
       setPhase('done')
     } catch (err) {
       if (err?.cancelled) {
         setPhase('ready')
         setStats(null)
-        warmEngine()
+        if (!engineReady()) warmEngine()
         return
       }
       console.error(err)
       setError(err?.message || 'Encoding failed.')
       setPhase('error')
     }
-  }, [file, preset, resolution, warmEngine])
+  }, [file, preset, resolution, warmEngine, useHardware, hw.gpu])
 
   // autoStart from the SDK: go as soon as file and engine are both there
   useEffect(() => {
-    if (autoStart.current && phase === 'ready' && file && engine.status === 'ready') {
+    if (autoStart.current && phase === 'ready' && file && hw.status === 'done'
+      && (useHardware || engine.status === 'ready')) {
       autoStart.current = false
       start()
     }
-  }, [phase, file, engine.status, start])
+  }, [phase, file, engine.status, hw.status, useHardware, start])
 
-  const cancel = () => cancelEncode()
+  const cancel = () => {
+    cancelRequested.current = true
+    cancelWebCodecs()
+    if (stats?.via !== 'webcodecs') cancelEncode()
+  }
 
   // ---- hand the result back
   const sendBack = useCallback((f, encoded) => {
     const ok = bridgeRef.current?.send('done', {
       file: f, name: f.name, size: f.size, encoded, originalSize: file?.size ?? null,
+      engine: encoded ? result?.engine ?? null : null,
     })
     if (ok) {
       setPhase('sent')
@@ -155,7 +203,7 @@ export default function Encoder() {
     } else {
       setError(`Could not reach ${peerLabel || 'the page that opened this window'}. It may have been closed. Download the file instead.`)
     }
-  }, [file, peerLabel])
+  }, [file, peerLabel, result])
 
   // In a popup the finished file goes straight back, unless it came out bigger.
   useEffect(() => {
@@ -166,7 +214,7 @@ export default function Encoder() {
   }, [mode, phase, result, file, sendBack])
 
   const closePopup = () => {
-    if (phase === 'encoding') cancelEncode()
+    if (phase === 'encoding') cancel()
     bridgeRef.current?.send('cancel')
     window.close()
   }
@@ -305,6 +353,11 @@ export default function Encoder() {
             </div>
             </div>
 
+            <div className="section">
+            <h3>Speed</h3>
+            <HardwareToggle hw={hw} on={useHardware} onChange={chooseHardware} />
+            </div>
+
             {phase === 'error' && <div className="error-msg">{error}</div>}
 
             <button type="button" className="btn-primary btn-wide" onClick={start}>
@@ -312,7 +365,7 @@ export default function Encoder() {
               {mode === 'popup' ? `Encode and send to ${peerLabel}` : 'Encode video'}
             </button>
             <p className="fine-print">
-              Encoding runs on your own computer, so long videos take a while. Keep this window open until it is done.
+              Encoding runs on your own computer{useHardware ? '' : ', so long videos take a while'}. Keep this window open until it is done.
             </p>
           </section>
         )}
@@ -363,6 +416,30 @@ function EngineChip({ engine, onRetry }) {
   )
 }
 
+function HardwareToggle({ hw, on, onChange }) {
+  const checking = hw.status === 'checking'
+  const hint = checking
+    ? 'Checking what your browser can do…'
+    : !hw.available
+      ? 'Not available in this browser, so the standard engine is used.'
+      : !on
+        ? 'Off: the standard engine. Slower, but the smallest files.'
+        : hw.gpu
+          ? 'Uses your graphics chip. Many times faster; files come out bigger.'
+          : 'Uses the browser’s built-in encoder. Many times faster; files come out bigger.'
+  return (
+    <button type="button" role="switch" aria-checked={on} disabled={checking || !hw.available}
+      className={`hw-toggle ${on ? 'is-on' : ''}`} onClick={() => onChange(!on)}>
+      <span className="hw-icon"><GaugeIcon size={22} /></span>
+      <span className="hw-text">
+        <span className="hw-title">Hardware acceleration</span>
+        <span className="hw-hint">{hint}</span>
+      </span>
+      <span className="switch" aria-hidden="true"><span className="switch-knob" /></span>
+    </button>
+  )
+}
+
 function FileCard({ file, meta, onChange }) {
   const facts = [
     formatBytes(file.size),
@@ -391,7 +468,8 @@ function EncodingView({ stats, engine, file, meta, onCancel }) {
     const t = setInterval(() => setNow(performance.now()), 500)
     return () => clearInterval(t)
   }, [])
-  const warming = engine.status !== 'ready' && stats?.time == null
+  const hardware = stats?.via === 'webcodecs'
+  const warming = !hardware && engine.status !== 'ready' && stats?.time == null
   const p = warming ? engine.progress : stats?.progress
   const elapsed = stats?.startedAt ? (now - stats.startedAt) / 1000 : 0
   const eta = !warming && p > 0.01 ? (elapsed * (1 - p)) / p : null
@@ -406,14 +484,24 @@ function EncodingView({ stats, engine, file, meta, onCancel }) {
         </div>
       </ProgressRing>
 
-      <div className="stats">
+      {stats?.fellBack && (
+        <p className="dim small fallback-note">Hardware acceleration could not handle this video, so the standard engine took over.</p>
+      )}
+
+      <div className={`stats ${hardware ? 'stats-3' : ''}`}>
         <Stat label="Speed" value={stats?.speed != null ? `${stats.speed.toFixed(2)}×` : '…'} />
-        <Stat label="Frames/s" value={stats?.fps != null ? stats.fps.toFixed(1) : '…'} />
+        {hardware
+          ? <Stat label="Encoder" value={stats?.accel === 'gpu' ? 'Graphics chip' : stats?.accel === 'browser' ? 'Browser' : '…'} />
+          : <Stat label="Frames/s" value={stats?.fps != null ? stats.fps.toFixed(1) : '…'} />}
         <Stat label="Encoded" value={stats?.time != null ? `${formatClock(stats.time)}${duration ? ` / ${formatClock(duration)}` : ''}` : '…'} />
-        <Stat label="Output so far" value={stats?.outSize ? formatBytes(stats.outSize) : '…'} />
+        {!hardware && <Stat label="Output so far" value={stats?.outSize ? formatBytes(stats.outSize) : '…'} />}
       </div>
 
-      <div className="ticker" aria-hidden="true">{stats?.line || `ffmpeg · ${file?.name || ''}`}</div>
+      <div className="ticker" aria-hidden="true">
+        {hardware
+          ? `webcodecs · h264 · ${stats?.accel === 'gpu' ? 'hardware' : stats?.accel === 'browser' ? 'browser encoder' : 'starting'} · ${file?.name || ''}`
+          : stats?.line || `ffmpeg · ${file?.name || ''}`}
+      </div>
 
       <div className="row">
         <span className="dim small">Elapsed {formatClock(elapsed)}</span>
@@ -442,7 +530,7 @@ function DoneView({ file, result, mode, peerLabel, error, onDownload, onAgain, o
         <div className="big-check small-check"><CheckIcon size={26} /></div>
         <div>
           <h2>{bigger ? 'Done, but no smaller' : 'Done'}</h2>
-          <p className="dim small">Encoded in {formatClock(result.elapsed)}</p>
+          <p className="dim small">Encoded in {formatClock(result.elapsed)} with {ENGINE_NAMES[result.engine] || ENGINE_NAMES.ffmpeg}</p>
         </div>
         {!bigger && <div className="saved-badge">−{Math.round(saved * 100)}%</div>}
       </div>
@@ -466,7 +554,11 @@ function DoneView({ file, result, mode, peerLabel, error, onDownload, onAgain, o
         <div className="warning-msg">
           The encoded file is not smaller than the original, which is usually already well compressed.
           {mode === 'popup' ? ' Send the original instead, or try a stronger setting.' : ' Keep the original, or try a stronger setting.'}
+          {result.engine !== 'ffmpeg' && ' Turning hardware acceleration off gives smaller files.'}
         </div>
+      )}
+      {result.fellBack && !bigger && (
+        <p className="dim small fallback-note">Hardware acceleration could not handle this video, so the standard engine did it.</p>
       )}
       {error && <div className="error-msg">{error}</div>}
 

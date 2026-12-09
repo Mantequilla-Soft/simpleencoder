@@ -3,7 +3,7 @@
 //   popup  -> opener  simpleencode:ready     (repeated until init arrives; carries nothing)
 //   opener -> popup   simpleencode:init      { file?, options? }
 //   popup  -> opener  simpleencode:progress  { stage, progress }
-//   popup  -> opener  simpleencode:done      { file, name, size, encoded, originalSize }
+//   popup  -> opener  simpleencode:done      { file, name, size, encoded, originalSize, engine }
 //   popup  -> opener  simpleencode:cancel
 //
 // Everything after `ready` goes ONLY to the origin that sent `init`, and only
@@ -21,6 +21,7 @@ function cleanOptions(o) {
     preset: PRESETS.includes(opts.preset) ? opts.preset : null,
     resolution: RESOLUTIONS.includes(String(opts.resolution)) ? String(opts.resolution) : null,
     autoStart: opts.autoStart === true,
+    hardware: typeof opts.hardware === 'boolean' ? opts.hardware : null,
   }
 }
 

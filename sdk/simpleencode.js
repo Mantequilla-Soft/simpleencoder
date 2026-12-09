@@ -34,15 +34,17 @@ export class SimpleEncodeError extends Error {
  * @param {'light'|'medium'|'strong'} [options.preset]   Starting preset (user can change it).
  * @param {'original'|'1080'|'720'} [options.resolution]  Starting size limit (short side).
  * @param {boolean} [options.autoStart]  Start encoding as soon as the engine is ready.
+ * @param {boolean} [options.hardware]  Hardware acceleration on or off to start with (user can change it).
+ *          Default: the user's last choice, else on where the browser supports it.
  * @param {(p: { stage: string, progress: number|null }) => void} [options.onProgress]
  * @param {AbortSignal} [options.signal]  Abort closes the popup and rejects with code 'aborted'.
  * @param {string} [options.url]  Encoder URL (default: the hosted one).
- * @returns {Promise<{ file: File, encoded: boolean, originalSize: number|null }>}
+ * @returns {Promise<{ file: File, encoded: boolean, originalSize: number|null, engine: 'gpu'|'browser'|'ffmpeg'|null }>}
  *          `encoded` is false when the user chose to send the original back
- *          (because the encoded file came out bigger).
+ *          (because the encoded file came out bigger). `engine` says what encoded it.
  */
 export function openEncoder(options = {}) {
-  const { file, preset, resolution, autoStart, onProgress, signal, url = DEFAULT_URL } = options
+  const { file, preset, resolution, autoStart, hardware, onProgress, signal, url = DEFAULT_URL } = options
   const target = new URL(url, typeof location !== 'undefined' ? location.href : undefined)
   target.searchParams.set('popup', '1')
   const origin = target.origin
@@ -75,7 +77,7 @@ export function openEncoder(options = {}) {
       switch (d.type) {
         case `${PROTOCOL}:ready`:
           popup.postMessage(
-            { type: `${PROTOCOL}:init`, v: 1, file: file || null, options: { preset, resolution, autoStart: !!autoStart } },
+            { type: `${PROTOCOL}:init`, v: 1, file: file || null, options: { preset, resolution, autoStart: !!autoStart, hardware: typeof hardware === 'boolean' ? hardware : undefined } },
             origin,
           )
           break
@@ -86,7 +88,12 @@ export function openEncoder(options = {}) {
           if (!(d.file instanceof Blob)) return finish(reject, new SimpleEncodeError('bad_result', 'The encoder sent no file.'))
           const out = d.file instanceof File ? d.file : new File([d.file], String(d.name || 'video.mp4'), { type: 'video/mp4' })
           try { popup.close() } catch { /* already closed */ }
-          finish(resolve, { file: out, encoded: d.encoded !== false, originalSize: Number.isFinite(d.originalSize) ? d.originalSize : null })
+          finish(resolve, {
+            file: out,
+            encoded: d.encoded !== false,
+            originalSize: Number.isFinite(d.originalSize) ? d.originalSize : null,
+            engine: ['gpu', 'browser', 'ffmpeg'].includes(d.engine) ? d.engine : null,
+          })
           break
         }
         case `${PROTOCOL}:cancel`:

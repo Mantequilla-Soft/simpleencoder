@@ -175,6 +175,49 @@
 .seg.is-on { background: var(--accent); color: var(--accent-dark); }
 .seg:disabled { opacity: 0.35; cursor: not-allowed; }
 
+/* ---------- hardware acceleration switch ---------- */
+.hw-toggle {
+  width: 100%;
+  display: grid; grid-template-columns: 40px 1fr auto; align-items: center; column-gap: 12px;
+  padding: 12px 14px;
+  background: var(--surface);
+  border: 1px solid var(--border);
+  border-radius: var(--radius-sm);
+  color: var(--text); font-family: inherit; text-align: left;
+  cursor: pointer;
+  transition: border-color 0.2s, background-color 0.2s, box-shadow 0.2s;
+}
+.hw-toggle:hover:not(:disabled) { background: var(--surface-hover); }
+.hw-toggle.is-on { border-color: var(--accent); box-shadow: 0 0 0 3px var(--accent-glow); }
+.hw-toggle:disabled { cursor: default; opacity: 0.6; }
+.hw-icon {
+  display: grid; place-items: center;
+  width: 40px; height: 40px; border-radius: 12px;
+  color: var(--accent);
+  background: rgba(232, 216, 155, 0.08);
+  transition: background-color 0.2s, color 0.2s;
+}
+.hw-toggle.is-on .hw-icon { background: var(--accent); color: var(--accent-dark); }
+.hw-text { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.hw-title { font-weight: 600; font-size: 15px; }
+.hw-hint { font-size: 12px; color: var(--text-dim); line-height: 1.35; }
+.switch {
+  position: relative; width: 42px; height: 24px; flex: none;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  border: 1px solid var(--border);
+  transition: background-color 0.2s, border-color 0.2s;
+}
+.switch-knob {
+  position: absolute; top: 2px; left: 2px;
+  width: 18px; height: 18px; border-radius: 50%;
+  background: var(--text-dim);
+  transition: transform 0.2s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s;
+}
+.hw-toggle.is-on .switch { background: var(--accent); border-color: var(--accent); }
+.hw-toggle.is-on .switch-knob { transform: translateX(18px); background: var(--accent-dark); }
+.fallback-note { margin: 0; text-align: center; }
+
 /* ---------- buttons: Butter Auth's, laid out as icon + label ---------- */
 .btn-primary, .btn-ghost { display: inline-flex; align-items: center; justify-content: center; gap: 8px; }
 .btn-wide { width: 100%; margin-top: 24px; }
@@ -206,6 +249,7 @@
 .meter-sub { font-size: 13px; color: var(--text-dim); margin-top: 2px; font-variant-numeric: tabular-nums; }
 
 .stats { width: 100%; display: grid; grid-template-columns: repeat(4, 1fr); gap: 8px; }
+.stats.stats-3 { grid-template-columns: repeat(3, 1fr); }
 .stat {
   padding: 11px 6px;
   background: var(--surface);
@@ -278,10 +322,12 @@
   .preset-icon { grid-row: span 2; }
   .preset-label, .preset-hint { text-align: left; }
   .stats { grid-template-columns: repeat(2, 1fr); }
+  .stats.stats-3 { grid-template-columns: repeat(3, 1fr); }
+  .stats.stats-3 .stat-value { font-size: 13px; }
   .file-thumb { width: 64px; height: 42px; }
   .file-card { gap: 11px; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .meter-value, .meter-orbit, .bar-fill, .big-check, .step-in, .dropzone, .drop-icon, .preset { animation: none !important; transition: none !important; }
+  .meter-value, .meter-orbit, .bar-fill, .big-check, .step-in, .dropzone, .drop-icon, .preset, .hw-toggle, .switch, .switch-knob { animation: none !important; transition: none !important; }
 }

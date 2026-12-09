@@ -35,12 +35,14 @@ open the encoder from a second click (as `/demo.html` does).
 | `preset`     | `'medium'`                         | `'light'`, `'medium'` or `'strong'` (CRF 24 / 28 / 32). The user can change it. |
 | `resolution` | `'original'`                       | `'original'`, `'1080'` or `'720'`: caps the short side, never upscales. |
 | `autoStart`  | `false`                            | Start as soon as the engine is ready. |
+| `hardware`   | user's last choice, else on        | Hardware acceleration: the browser's own H.264 encoder (graphics chip where there is one). Many times faster, files bigger. Videos it cannot handle go to the standard engine by themselves. The user can change it. |
 | `onProgress` | none                               | `({ stage, progress })`, progress 0..1, about twice a second. |
 | `signal`     | none                               | `AbortSignal`; abort closes the popup. |
 | `url`        | `https://simpleencode.3speak.tv/`  | Where the encoder runs. |
 
-It resolves `{ file, encoded, originalSize }`. `encoded` is `false` when the
-encoded file came out bigger and the user chose to send the original instead.
+It resolves `{ file, encoded, originalSize, engine }`. `encoded` is `false`
+when the encoded file came out bigger and the user chose to send the original
+instead. `engine` is `'gpu'`, `'browser'` or `'ffmpeg'` (`null` for the original).
 
 It rejects with a `SimpleEncodeError` whose `code` is `popup_blocked`, `closed`
 (the user closed the window), `cancelled` (the user pressed cancel), `aborted`

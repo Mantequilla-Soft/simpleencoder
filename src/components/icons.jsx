@@ -39,6 +39,9 @@ export const LockIcon = (p) => (
 export const ChipIcon = (p) => (
   <Svg {...p}><rect x="6" y="6" width="12" height="12" rx="2" /><path d="M9 2v4M15 2v4M9 18v4M15 18v4M2 9h4M2 15h4M18 9h4M18 15h4" /></Svg>
 )
+export const GaugeIcon = (p) => (
+  <Svg {...p}><path d="M4.5 17a9 9 0 1 1 15 0" /><path d="m12 13 4-5" /><circle cx="12" cy="13" r="1.4" /></Svg>
+)
 export const ArrowIcon = (p) => (
   <Svg {...p}><path d="M5 12h14" /><path d="m13 6 6 6-6 6" /></Svg>
 )

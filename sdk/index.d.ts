@@ -16,6 +16,13 @@ export interface OpenEncoderOptions {
   resolution?: 'original' | '1080' | '720'
   /** Start encoding as soon as the engine is ready (needs `file`). */
   autoStart?: boolean
+  /**
+   * Hardware acceleration (the browser's own H.264 encoder, on the graphics chip
+   * where there is one) on or off to start with; the user can change it.
+   * Default: the user's last choice, else on where the browser supports it.
+   * Videos it cannot handle go to the standard engine by themselves.
+   */
+  hardware?: boolean
   onProgress?: (p: { stage: string; progress: number | null }) => void
   /** Abort closes the popup and rejects with code 'aborted'. */
   signal?: AbortSignal
@@ -29,6 +36,8 @@ export interface OpenEncoderResult {
   /** false when the user sent the original back (the encoded file came out bigger). */
   encoded: boolean
   originalSize: number | null
+  /** What encoded it: the graphics chip, the browser's software encoder, or ffmpeg. null when the original was sent. */
+  engine: 'gpu' | 'browser' | 'ffmpeg' | null
 }
 
 /** Call straight from a click handler, before any await, or the popup is blocked. */

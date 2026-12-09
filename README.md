@@ -1,6 +1,8 @@
 # Simple Encode
 
-Shrink videos right in the browser with [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm).
+Shrink videos right in the browser, with the browser's own hardware encoder
+([WebCodecs](https://developer.mozilla.org/docs/Web/API/WebCodecs_API) through
+[Mediabunny](https://mediabunny.dev)) or [ffmpeg.wasm](https://github.com/ffmpegwasm/ffmpeg.wasm).
 Nothing is uploaded to an encoding server: the video is encoded on the user's
 own device. Part of the Butter Auth family, built for the 3Speak community.
 
@@ -12,7 +14,13 @@ Live: https://simpleencode.3speak.tv · popup demo: https://simpleencode.3speak.
 ## Features
 
 - **Local encoding**: H.264 + AAC in MP4, `yuv420p` (plays in every browser), fast start
-- **Presets**: Light, Medium, Strong (CRF 24 / 28 / 32)
+- **Hardware acceleration** (on by default where the browser supports it, remembered per
+  browser): the graphics chip's H.264 encoder, else the browser's own one. Many times
+  faster than ffmpeg.wasm; files come out bigger. Anything it cannot handle (no H.264
+  encoder, a codec it cannot decode, sound that would need an AAC encoder the browser
+  lacks, video without color tags) goes to ffmpeg by itself, so a video never fails,
+  loses its sound or changes its colors
+- **Presets**: Light, Medium, Strong (ffmpeg: CRF 24 / 28 / 32; hardware: quality 0.6 / 0.44 / 0.28)
 - **Size limit**: Original, 1080p or 720p, measured on the short side, so it works for
   portrait and landscape video and never upscales
 - **Big files**: the source is read in place (WORKERFS), not copied into memory
@@ -44,7 +52,8 @@ server publicly; deploy the `dist/` build.
 - long caching for `/assets/*` (file names are hashed) and no caching for `index.html`
 - if you add a Content Security Policy: `script-src 'self' 'wasm-unsafe-eval'`,
   `connect-src 'self' blob:`, `media-src 'self' blob:`, `img-src 'self' blob: data:`,
-  `worker-src 'self'`
+  `worker-src 'self'` (Mediabunny's helper workers are served from
+  `/assets/mediabunny-worker-<version>.js` for this, instead of `blob:` URLs)
 
 ## Project layout
 
@@ -55,6 +64,7 @@ src/
 ├── components/CardSpotlight.jsx  # honeycomb spotlight trail on the card (from Butter Auth)
 ├── components/ProgressRing.jsx
 ├── lib/engine.js            # ffmpeg.wasm: load, encode, cancel
+├── lib/webcodecs.js         # hardware path (WebCodecs via Mediabunny), falls back to engine.js
 ├── lib/bridge.js            # popup side of the hand-over protocol
 ├── lib/probe.js             # duration, size and preview frame of the picked video
 ├── brand.js                 # name, links, sites shown by name in the popup
@@ -70,4 +80,5 @@ public/
 
 ## License
 
-MIT. Based on the Simple Video Compressor by @meno.
+MIT. Based on the Simple Video Compressor by @meno. Mediabunny is MPL-2.0 and is
+used unmodified from npm.
