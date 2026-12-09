@@ -51,13 +51,15 @@ server publicly; deploy the `dist/` build.
 ```
 src/
 ├── components/Encoder.jsx   # the whole screen: pick, settings, encoding, result
-├── components/Logo.jsx      # Butter Auth mark with the spring lean
+├── components/Logo.jsx      # Butter Auth logo that leans toward the cursor (from Butter Auth)
+├── components/CardSpotlight.jsx  # honeycomb spotlight trail on the card (from Butter Auth)
 ├── components/ProgressRing.jsx
 ├── lib/engine.js            # ffmpeg.wasm: load, encode, cancel
 ├── lib/bridge.js            # popup side of the hand-over protocol
 ├── lib/probe.js             # duration, size and preview frame of the picked video
 ├── brand.js                 # name, links, sites shown by name in the popup
-└── index.css                # Butter Auth design tokens and styles
+├── butrauth.css             # Butter Auth base styles, copied as is (card, background, buttons, footer)
+└── index.css                # Simple Encode's own styles on top
 sdk/
 ├── simpleencode.js          # opener side: openEncoder()
 └── index.d.ts

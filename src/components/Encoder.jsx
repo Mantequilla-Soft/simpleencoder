@@ -5,7 +5,7 @@ import {
   ArrowIcon, BoltIcon, CheckIcon, ChipIcon, CloseIcon, DownloadIcon, FeatherIcon,
   FilmIcon, LockIcon, RefreshIcon, ScaleIcon, SendIcon, UploadIcon,
 } from './icons'
-import { APP_NAME, FAMILY_NAME, FAMILY_URL, KNOWN_APPS, SOURCE_URL } from '../brand'
+import { APP_NAME, KNOWN_APPS } from '../brand'
 import { cancelEncode, encodeVideo, loadEngine } from '../lib/engine'
 import { startBridge } from '../lib/bridge'
 import { probeVideo } from '../lib/probe'
@@ -40,6 +40,7 @@ export default function Encoder() {
   const [error, setError] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef(null)
+  const cardRef = useRef(null)
   const probeToken = useRef(0)
   const autoStart = useRef(false)
   const autoSent = useRef(false)
@@ -170,6 +171,10 @@ export default function Encoder() {
     window.close()
   }
 
+  // The card scrolls inside itself (as on butrauth.com). A new screen starts at
+  // its top, not wherever the last one was scrolled to reach its button.
+  useEffect(() => { cardRef.current?.scrollTo?.({ top: 0 }) }, [phase, mode])
+
   // Leaving mid-encode loses the work: ask first.
   useEffect(() => {
     if (phase !== 'encoding') return
@@ -206,17 +211,16 @@ export default function Encoder() {
   }
 
   const shortSide = meta?.width && meta?.height ? Math.min(meta.width, meta.height) : null
-  const busy = phase === 'encoding'
 
   return (
     <div className="page">
-      <main className="card">
+      <main ref={cardRef} className="card glass auth-card">
         {mode === 'popup' && (
-          <div className="peer-bar">
-            <span className="peer-dot" />
-            <span className="peer-text">
+          <div className="opener-bar">
+            <span className="opener-dot" />
+            <span className="opener-text">
               Opened by <strong>{peer.name || peer.host}</strong>
-              {peer.name && <span className="peer-host">{peer.host}</span>}
+              {peer.name && <span className="opener-host">{peer.host}</span>}
             </span>
             {phase !== 'sent' && (
               <button type="button" className="icon-btn" onClick={closePopup} aria-label="Cancel and close">
@@ -226,8 +230,8 @@ export default function Encoder() {
           </div>
         )}
 
-        <header className="hero">
-          <Logo busy={busy} />
+        <header>
+          <Logo alt="" />
           <h1>{APP_NAME}</h1>
           <p className="subtitle">
             {mode === 'popup'
@@ -241,14 +245,14 @@ export default function Encoder() {
         </header>
 
         {mode === 'connecting' && (
-          <section className="stage center">
+          <section className="center-stack step-in">
             <div className="spinner" />
             <p className="dim">Connecting to the page that opened this window…</p>
           </section>
         )}
 
         {mode !== 'connecting' && phase === 'pick' && (
-          <section className="stage">
+          <section className="stage step-in" key="pick">
             <button
               type="button"
               className={`dropzone ${dragging ? 'is-dragging' : ''}`}
@@ -261,16 +265,17 @@ export default function Encoder() {
             </button>
             <input ref={inputRef} type="file" accept="video/*" hidden
               onChange={(e) => { selectFile(e.target.files?.[0]); e.target.value = '' }} />
-            {error && <div className="notice notice-error">{error}</div>}
+            {error && <div className="error-msg">{error}</div>}
           </section>
         )}
 
         {mode !== 'connecting' && file && (phase === 'ready' || phase === 'error') && (
-          <section className="stage">
+          <section className="stage step-in" key="ready">
             <FileCard file={file} meta={meta} onChange={() => inputRef.current?.click()} />
             <input ref={inputRef} type="file" accept="video/*" hidden
               onChange={(e) => { selectFile(e.target.files?.[0]); e.target.value = '' }} />
 
+            <div className="section">
             <h3>Compression</h3>
             <div className="presets" role="radiogroup" aria-label="Compression">
               {PRESETS.map((p) => (
@@ -282,7 +287,9 @@ export default function Encoder() {
                 </button>
               ))}
             </div>
+            </div>
 
+            <div className="section">
             <h3>Size limit</h3>
             <div className="segmented" role="radiogroup" aria-label="Size limit">
               {RESOLUTIONS.map(({ id, label, short }) => {
@@ -296,14 +303,15 @@ export default function Encoder() {
                 )
               })}
             </div>
+            </div>
 
-            {phase === 'error' && <div className="notice notice-error">{error}</div>}
+            {phase === 'error' && <div className="error-msg">{error}</div>}
 
-            <button type="button" className="btn-primary btn-big" onClick={start}>
+            <button type="button" className="btn-primary btn-wide" onClick={start}>
               {mode === 'popup' ? <SendIcon size={18} /> : <BoltIcon size={18} />}
               {mode === 'popup' ? `Encode and send to ${peerLabel}` : 'Encode video'}
             </button>
-            <p className="fineprint">
+            <p className="fine-print">
               Encoding runs on your own computer, so long videos take a while. Keep this window open until it is done.
             </p>
           </section>
@@ -324,7 +332,7 @@ export default function Encoder() {
         )}
 
         {phase === 'sent' && (
-          <section className="stage center">
+          <section className="center-stack step-in" key="sent">
             <div className="big-check"><CheckIcon size={44} /></div>
             <h2>Sent to {peerLabel}</h2>
             <p className="dim">This window closes by itself.</p>
@@ -332,10 +340,6 @@ export default function Encoder() {
         )}
       </main>
 
-      <footer className="foot">
-        <a href={FAMILY_URL} target="_blank" rel="noopener noreferrer">Part of the {FAMILY_NAME} family</a>
-        <a href={SOURCE_URL} target="_blank" rel="noopener noreferrer">Open source, based on @meno&apos;s encoder</a>
-      </footer>
     </div>
   )
 }
@@ -394,7 +398,7 @@ function EncodingView({ stats, engine, file, meta, onCancel }) {
   const duration = stats?.duration || meta?.duration || null
 
   return (
-    <section className="stage center">
+    <section className="center-stack step-in">
       <ProgressRing value={p} busy>
         <div className="meter-pct">{Number.isFinite(p) ? `${Math.floor(p * 100)}%` : '…'}</div>
         <div className="meter-sub">
@@ -433,7 +437,7 @@ function DoneView({ file, result, mode, peerLabel, error, onDownload, onAgain, o
   const bigger = saved <= 0
   const ratio = file?.size ? Math.min(1, result.size / file.size) : 1
   return (
-    <section className="stage">
+    <section className="step-in">
       <div className="done-head">
         <div className="big-check small-check"><CheckIcon size={26} /></div>
         <div>
@@ -459,12 +463,12 @@ function DoneView({ file, result, mode, peerLabel, error, onDownload, onAgain, o
       <video className="preview" src={result.url} controls playsInline preload="metadata" />
 
       {bigger && (
-        <div className="notice">
+        <div className="warning-msg">
           The encoded file is not smaller than the original, which is usually already well compressed.
           {mode === 'popup' ? ' Send the original instead, or try a stronger setting.' : ' Keep the original, or try a stronger setting.'}
         </div>
       )}
-      {error && <div className="notice notice-error">{error}</div>}
+      {error && <div className="error-msg">{error}</div>}
 
       {mode === 'popup' ? (
         <div className="actions">
