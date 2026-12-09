@@ -18,7 +18,6 @@ export default function ProgressRing({ value, size = 196, stroke = 12, busy = fa
           strokeWidth={stroke}
           strokeDasharray={c}
           strokeDashoffset={c * (1 - v)}
-          transform={`rotate(-90 ${size / 2} ${size / 2})`}
         />
       </svg>
       <div className="meter-center">{children}</div>
