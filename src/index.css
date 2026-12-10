@@ -223,6 +223,13 @@
 .btn-wide { width: 100%; margin-top: 24px; }
 .warning-msg, .error-msg { margin-top: 16px; text-align: left; }
 .error-msg { margin-bottom: 0; }
+.error-detail {
+  margin-top: 6px;
+  font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  font-size: 11px;
+  opacity: 0.75;
+  overflow-wrap: anywhere;
+}
 
 /* ---------- progress meter ---------- */
 .meter { position: relative; margin: 6px 0 4px; }

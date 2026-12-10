@@ -62,13 +62,25 @@ export function cancelEncode() {
 
 const toSeconds = (h, m, s) => Number(h) * 3600 + Number(m) * 60 + Number(s)
 
+// The engine's own failures (a crash inside the wasm, a file system error) come
+// back as bare strings, not Errors. These lines say it ran out of memory, which
+// on phones is the usual way a big video fails.
+const MEMORY_LINE = /out of memory|cannot allocate memory|malloc of size|\boom\b|memory access out of bounds|memory\.grow|allocation failed|could not allocate/i
+const failure = (detail, memory) => Object.assign(
+  new Error(memory ? 'Out of memory' : 'Encoding failed'),
+  { detail: detail || null, memory: !!memory },
+)
+
 /**
  * Encode a video to H.264/AAC MP4.
  * @param {File} file
- * @param {{ crf: number, maxShortSide?: number|null, onStats?: (s: object) => void }} opts
- * @returns {Promise<Blob>}
+ * @param {{ crf: number, maxShortSide?: number|null, lowMemory?: boolean, onStats?: (s: object) => void }} opts
+ *   lowMemory: a shorter look-ahead (about a third less memory at 1080p, files a
+ *   few percent bigger), for phones where the browser gives the engine little room.
+ * @returns {Promise<Blob>} Rejects with an Error carrying `memory` (ran out of memory)
+ *   and `detail` (the engine's own words), or `cancelled`.
  */
-export async function encodeVideo(file, { crf, maxShortSide = null, onStats } = {}) {
+export async function encodeVideo(file, { crf, maxShortSide = null, lowMemory = false, onStats } = {}) {
   const f = await loadEngine()
   const dir = '/in'
   const out = 'out.mp4'
@@ -136,24 +148,33 @@ export async function encodeVideo(file, { crf, maxShortSide = null, onStats } = 
       '-map', '0:v:0', '-map', '0:a:0?',
       '-vf', vf,
       '-c:v', 'libx264', '-preset', 'fast', '-crf', String(crf),
+      ...(lowMemory ? ['-x264-params', 'rc-lookahead=10'] : []),
       '-pix_fmt', 'yuv420p',
       '-c:a', 'aac', '-b:a', '128k',
       '-movflags', '+faststart',
       out,
     ])
     if (code !== 0) {
-      const reason = tail.filter((l) => /error|invalid|not supported|could not/i.test(l)).pop()
-      throw new Error(reason ? `Encoding failed: ${reason}` : 'Encoding failed. This file may not be supported.')
+      const memory = tail.find((l) => MEMORY_LINE.test(l))
+      const reason = memory || tail.filter((l) => /error|invalid|not supported|could not|failed/i.test(l)).pop()
+      throw failure(reason?.trim() || `ffmpeg exit code ${code}`, !!memory)
     }
     const data = await f.readFile(out)
     return new Blob([data], { type: 'video/mp4' })
   } catch (err) {
-    if (!ffmpeg || ffmpeg !== f || /terminate/i.test(String(err?.message))) {
+    if (!ffmpeg || ffmpeg !== f || /terminate/i.test(String(err?.message ?? err))) {
       const e = new Error('cancelled')
       e.cancelled = true
       throw e
     }
-    throw err
+    if (err instanceof Error && 'memory' in err) throw err
+    // A crash inside the engine (a string, or an Error from the worker). The
+    // wasm is unusable after that: drop it, the page loads a fresh one.
+    const text = String(err?.message ?? err ?? '')
+    const memory = MEMORY_LINE.test(text) || tail.some((l) => MEMORY_LINE.test(l))
+    try { f.terminate() } catch { /* already gone */ }
+    if (ffmpeg === f) ffmpeg = null
+    throw failure(text || tail.at(-1)?.trim(), memory)
   } finally {
     if (ffmpeg === f) {
       f.off('log', onLog)

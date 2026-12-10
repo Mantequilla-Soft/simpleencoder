@@ -28,6 +28,29 @@ const savedHardware = () => {
   try { const v = localStorage.getItem(HW_KEY); return v === '1' ? true : v === '0' ? false : null } catch { return null }
 }
 const VIDEO_EXT = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|3gp|3g2|mts|m2ts|ts|mpg|mpeg|ogv|hevc)$/i
+// Phones and tablets give the wasm engine far less memory than a computer does.
+const LOW_MEMORY = (() => {
+  try {
+    return window.matchMedia?.('(pointer: coarse)').matches
+      || (navigator.deviceMemory != null && navigator.deviceMemory <= 4)
+  } catch { return false }
+})()
+
+// What went wrong, in words, plus the engine's own line for anyone debugging.
+function describeFailure(err, shortSide, resolution) {
+  const detail = err?.detail || (err?.message && !/^(Encoding failed|Out of memory)$/.test(err.message) ? err.message : null)
+  if (err?.memory) {
+    const next = RESOLUTIONS.find((r) => r.short && (!shortSide || r.short < shortSide)
+      && (resolution === 'original' || r.short < Number(resolution)))
+    return {
+      message: next
+        ? `This device ran out of memory on a video this big. Pick ${next.label} under Size limit and try again.`
+        : 'This device ran out of memory on this video. Try a shorter video, or a computer.',
+      detail,
+    }
+  }
+  return { message: 'Encoding failed. This video may not be supported here.', detail }
+}
 
 export default function Encoder() {
   const [mode, setMode] = useState(() =>
@@ -47,6 +70,7 @@ export default function Encoder() {
   const [stats, setStats] = useState(null)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [errorDetail, setErrorDetail] = useState('')
   const [dragging, setDragging] = useState(false)
   const inputRef = useRef(null)
   const cardRef = useRef(null)
@@ -91,6 +115,7 @@ export default function Encoder() {
     setMeta(null)
     setStats(null)
     setError('')
+    setErrorDetail('')
     setPhase('ready')
     const token = ++probeToken.current
     probeVideo(f).then((m) => { if (probeToken.current === token) setMeta(m) })
@@ -117,6 +142,11 @@ export default function Encoder() {
   }, [selectFile])
 
   const peerLabel = peer ? (peer.name || peer.host) : ''
+  const shortSide = meta?.width && meta?.height ? Math.min(meta.width, meta.height) : null
+  // A cap at or above the video's own size does nothing (it never upscales), so
+  // a page asking for 1080p while the video is 720p shows Original as chosen.
+  const capFor = (id) => RESOLUTIONS.find((r) => r.id === id)?.short
+  const shownResolution = capFor(resolution) && shortSide && shortSide <= capFor(resolution) ? 'original' : resolution
 
   // ---- encode
   const start = useCallback(async () => {
@@ -126,6 +156,7 @@ export default function Encoder() {
     autoSent.current = false
     cancelRequested.current = false
     setError('')
+    setErrorDetail('')
     setStats({ startedAt, progress: null, via: useHardware ? 'webcodecs' : 'ffmpeg' })
     setPhase('encoding')
     let lastPing = 0
@@ -155,7 +186,9 @@ export default function Encoder() {
         }
       }
       if (!blob) {
-        blob = await encodeVideo(file, { crf: PRESETS.find((p) => p.id === preset).crf, maxShortSide, onStats })
+        blob = await encodeVideo(file, {
+          crf: PRESETS.find((p) => p.id === preset).crf, maxShortSide, lowMemory: LOW_MEMORY, onStats,
+        })
       }
       const out = new File([blob], `${baseName(file.name)}.mp4`, { type: 'video/mp4' })
       setResult({
@@ -171,10 +204,14 @@ export default function Encoder() {
         return
       }
       console.error(err)
-      setError(err?.message || 'Encoding failed.')
+      const { message, detail } = describeFailure(err, shortSide, resolution)
+      setError(message)
+      setErrorDetail(detail || '')
       setPhase('error')
+      // A crash leaves no usable engine behind: fetch a fresh one for the retry.
+      if (!engineReady()) warmEngine()
     }
-  }, [file, preset, resolution, warmEngine, useHardware, hw.gpu])
+  }, [file, preset, resolution, warmEngine, useHardware, hw.gpu, shortSide])
 
   // autoStart from the SDK: go as soon as file and engine are both there
   useEffect(() => {
@@ -247,6 +284,7 @@ export default function Encoder() {
     setMeta(null)
     setStats(null)
     setError('')
+    setErrorDetail('')
     setPhase('pick')
   }
 
@@ -257,8 +295,6 @@ export default function Encoder() {
     onDragLeave: (e) => { if (!e.currentTarget.contains(e.relatedTarget)) setDragging(false) },
     onDrop: (e) => { e.preventDefault(); setDragging(false); selectFile(e.dataTransfer.files?.[0]) },
   }
-
-  const shortSide = meta?.width && meta?.height ? Math.min(meta.width, meta.height) : null
 
   return (
     <div className="page">
@@ -343,9 +379,9 @@ export default function Encoder() {
               {RESOLUTIONS.map(({ id, label, short }) => {
                 const pointless = short && shortSide && shortSide <= short
                 return (
-                  <button key={id} type="button" role="radio" aria-checked={resolution === id}
+                  <button key={id} type="button" role="radio" aria-checked={shownResolution === id}
                     disabled={!!pointless} title={pointless ? 'Your video is already this size or smaller' : undefined}
-                    className={`seg ${resolution === id ? 'is-on' : ''}`} onClick={() => setResolution(id)}>
+                    className={`seg ${shownResolution === id ? 'is-on' : ''}`} onClick={() => setResolution(id)}>
                     {label}
                   </button>
                 )
@@ -358,7 +394,12 @@ export default function Encoder() {
             <HardwareToggle hw={hw} on={useHardware} onChange={chooseHardware} />
             </div>
 
-            {phase === 'error' && <div className="error-msg">{error}</div>}
+            {phase === 'error' && (
+              <div className="error-msg">
+                {error}
+                {errorDetail && <div className="error-detail">{errorDetail}</div>}
+              </div>
+            )}
 
             <button type="button" className="btn-primary btn-wide" onClick={start}>
               {mode === 'popup' ? <SendIcon size={18} /> : <BoltIcon size={18} />}
