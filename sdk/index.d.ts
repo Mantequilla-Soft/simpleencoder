@@ -24,10 +24,16 @@ export interface OpenEncoderOptions {
    */
   hardware?: boolean
   onProgress?: (p: { stage: string; progress: number | null }) => void
-  /** Abort closes the popup and rejects with code 'aborted'. */
+  /** Abort closes the popup or layer and rejects with code 'aborted'. */
   signal?: AbortSignal
   /** Encoder URL. Default: the hosted one. */
   url?: string
+  /**
+   * 'auto' (default): a full-screen layer on your page on touch devices (a popup
+   * there is a new tab, and Firefox for Android deletes picked files when another
+   * tab opens a site), a popup elsewhere. 'popup' or 'layer' forces one.
+   */
+  display?: 'auto' | 'popup' | 'layer'
 }
 
 export interface OpenEncoderResult {

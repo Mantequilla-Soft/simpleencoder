@@ -39,6 +39,7 @@ open the encoder from a second click (as `/demo.html` does).
 | `onProgress` | none                               | `({ stage, progress })`, progress 0..1, about twice a second. |
 | `signal`     | none                               | `AbortSignal`; abort closes the popup. |
 | `url`        | `https://simpleencode.3speak.tv/`  | Where the encoder runs. |
+| `display`    | `'auto'`                           | `'auto'`: a full-screen layer on your page on touch devices, a popup elsewhere. `'popup'` or `'layer'` forces one. On phones a popup is a whole new tab, and Firefox for Android deletes its copy of every picked file as soon as any tab opens another site, so the encoder could no longer read it there. |
 
 It resolves `{ file, encoded, originalSize, engine }`. `encoded` is `false`
 when the encoded file came out bigger and the user chose to send the original
@@ -55,6 +56,9 @@ The popup and your page talk with `postMessage`:
 1. popup → opener: `simpleencode:ready` (repeated until answered; carries nothing)
 2. opener → popup: `simpleencode:init` with the file and options
 3. popup → opener: `simpleencode:progress`, then `simpleencode:done` with the `File`, or `simpleencode:cancel`
+
+In the layer the encoder runs in an iframe and talks to `window.parent` the
+same way.
 
 After `ready`, the popup only reads messages from `window.opener` and only sends
 to the origin that answered, so no other tab or frame can feed it a file or

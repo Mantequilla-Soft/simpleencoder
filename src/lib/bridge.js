@@ -7,8 +7,10 @@
 //   popup  -> opener  simpleencode:cancel
 //
 // Everything after `ready` goes ONLY to the origin that sent `init`, and only
-// messages from window.opener itself are read, so another tab or frame can
-// neither feed this popup a file nor receive the result.
+// messages from the page that opened us are read, so another tab or frame can
+// neither feed this popup a file nor receive the result. That page is
+// window.opener in a popup, or window.parent when the SDK shows us as a
+// full-screen layer (an iframe) on its own page, as it does on phones.
 
 export const PROTOCOL = 'simpleencode'
 const VERSION = 1
@@ -36,9 +38,20 @@ function asFile(f) {
  *           onGiveUp?: () => void }} handlers
  * @returns {null | { readonly origin: string|null, send: (type: string, data?: object) => boolean, stop: () => void }}
  */
+function findPeer() {
+  try {
+    if (window.parent && window.parent !== window) return window.parent
+    return window.opener || null
+  } catch {
+    return null
+  }
+}
+
+/** True when the SDK showed us as a layer (an iframe) instead of a popup. */
+export const inFrame = (() => { try { return window.parent !== window } catch { return true } })()
+
 export function startBridge({ onInit, onGiveUp }) {
-  let opener = null
-  try { opener = window.opener } catch { opener = null }
+  const opener = findPeer()
   if (!opener) {
     onGiveUp?.()
     return null
@@ -76,8 +89,8 @@ export function startBridge({ onInit, onGiveUp }) {
     send(type, data = {}) {
       if (!origin) return false
       try {
-        if (!window.opener || window.opener.closed) return false
-        window.opener.postMessage({ ...data, type: `${PROTOCOL}:${type}`, v: VERSION }, origin)
+        if (opener.closed) return false
+        opener.postMessage({ ...data, type: `${PROTOCOL}:${type}`, v: VERSION }, origin)
         return true
       } catch {
         return false

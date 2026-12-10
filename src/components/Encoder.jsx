@@ -39,6 +39,15 @@ const LOW_MEMORY = (() => {
 // What went wrong, in words, plus the engine's own line for anyone debugging.
 function describeFailure(err, shortSide, resolution) {
   const detail = err?.detail || (err?.message && !/^(Encoding failed|Out of memory)$/.test(err.message) ? err.message : null)
+  // The browser threw its copy of the file away. Firefox for Android does that to
+  // every picked file as soon as any tab opens another site.
+  if (/NS_ERROR_FILE_NOT_FOUND|File error: Not found|NotFoundError|NotReadableError|could not be read/i
+    .test(`${detail || ''} ${err?.message || ''}`)) {
+    return {
+      message: 'Your browser no longer has this video file. Tap Change, pick the video again, then encode.',
+      detail,
+    }
+  }
   if (err?.memory) {
     const next = RESOLUTIONS.find((r) => r.short && (!shortSide || r.short < shortSide)
       && (resolution === 'original' || r.short < Number(resolution)))
