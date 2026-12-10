@@ -27,9 +27,13 @@ const HW_KEY = 'simpleencode.hardware'
 const savedHardware = () => {
   try { const v = localStorage.getItem(HW_KEY); return v === '1' ? true : v === '0' ? false : null } catch { return null }
 }
+// Firefox for Android ships without WebCodecs (on in Nightly only), so it has no
+// fast path at all; Chrome on the same phone has one.
+const FIREFOX_ANDROID = /Android/.test(navigator.userAgent) && /Firefox\//.test(navigator.userAgent)
 const VIDEO_EXT = /\.(mp4|m4v|mov|mkv|webm|avi|wmv|flv|3gp|3g2|mts|m2ts|ts|mpg|mpeg|ogv|hevc)$/i
-// Phones and tablets give the wasm engine far less memory than a computer does.
-const LOW_MEMORY = (() => {
+// Phones and tablets: the one-core wasm engine is slow there and gets little
+// memory, so it runs x264's quicker setting (see engine.js).
+const SMALL_DEVICE = (() => {
   try {
     return window.matchMedia?.('(pointer: coarse)').matches
       || (navigator.deviceMemory != null && navigator.deviceMemory <= 4)
@@ -196,7 +200,7 @@ export default function Encoder() {
       }
       if (!blob) {
         blob = await encodeVideo(file, {
-          crf: PRESETS.find((p) => p.id === preset).crf, maxShortSide, lowMemory: LOW_MEMORY, onStats,
+          crf: PRESETS.find((p) => p.id === preset).crf, maxShortSide, quick: SMALL_DEVICE, onStats,
         })
       }
       const out = new File([blob], `${baseName(file.name)}.mp4`, { type: 'video/mp4' })
@@ -471,7 +475,9 @@ function HardwareToggle({ hw, on, onChange }) {
   const hint = checking
     ? 'Checking what your browser can do…'
     : !hw.available
-      ? 'Not available in this browser, so the standard engine is used.'
+      ? FIREFOX_ANDROID
+        ? 'Firefox on Android has no built-in video encoder, so the slower standard engine is used. Chrome has one and is many times faster.'
+        : 'Not available in this browser, so the standard engine is used.'
       : !on
         ? 'Off: the standard engine. Slower, but the smallest files.'
         : hw.gpu
